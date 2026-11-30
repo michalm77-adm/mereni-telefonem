@@ -10,7 +10,8 @@ import { analysePhoto, isUsable, needsAnalysis } from "../lib/analysis";
 import { deletePhoto, deleteWall, listPhotos, listWalls, savePhoto, type StoredPhoto, type Wall } from "../lib/db";
 import { phoneCannotReach, senderUrl } from "../lib/links";
 import { PC_ID_PREFIX, peerOptions, randomId } from "../lib/peer";
-import { deviceName, isPhoneMessage, PHONE_TIMEOUT_MS, type PcMessage } from "../lib/protocol";
+import { ImageError, inspectPhoto, preparePhoto } from "../lib/image";
+import { deviceName, isPhoneMessage, MAX_PHOTO_BYTES, PHONE_TIMEOUT_MS, type PcMessage } from "../lib/protocol";
 import { readStored, writeStored } from "../lib/storage";
 import { PhotoReceiver } from "../lib/transfer";
 
@@ -25,11 +26,15 @@ const MAX_APPROVED = 50;
 const MAX_ID_RETRIES = 4;
 
 const STEPS = [
-  "Připoj telefon na stejnou Wi-Fi jako počítač.",
+  "Připoj telefon k internetu (Wi-Fi nebo mobilní data).",
   "Naskenuj QR kód fotoaparátem telefonu.",
   "Poprvé připojení telefonu povol tady na počítači.",
   "V telefonu přidej fotky velkým tlačítkem +.",
 ];
+
+/** Photos loaded straight from the PC (e.g. the customer e-mailed them) are marked with this "device". */
+const PC_DEVICE = "Načteno z počítače";
+const MAX_IMPORT = 50;
 
 type Phone = { connId: string; deviceId: string; name: string; since: Date; approved: boolean };
 type Status = "starting" | "ready" | "error";
@@ -83,6 +88,10 @@ export function DeskPage() {
       .catch(() => setWalls([]));
   }, []);
   const [attempt, setAttempt] = useState(0);
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const retries = useRef(0);
   const conns = useRef(new Map<string, PhoneLink>());
@@ -205,6 +214,49 @@ export function DeskPage() {
     };
   }, [pcId, attempt, reloadPhotos]);
 
+  /** Photos from the PC (customer's own photos, e-mail, USB): same checks as photos from a phone. */
+  const importFiles = async (list: FileList | File[]) => {
+    const files = Array.from(list).slice(0, MAX_IMPORT);
+    if (files.length === 0 || importing) return;
+    setImporting(true);
+    setImportMsg(null);
+    let added = 0;
+    const failed: string[] = [];
+    for (const file of files) {
+      try {
+        const prepared = await preparePhoto(file); // HEIC / huge files -> JPEG, others as they are
+        if (prepared.blob.size > MAX_PHOTO_BYTES) throw new ImageError("Fotka je moc velká.");
+        const { width, height } = await inspectPhoto(prepared.blob, prepared.mime);
+        const id = await savePhoto({
+          name: prepared.name.slice(0, 200),
+          mime: prepared.mime,
+          size: prepared.blob.size,
+          width,
+          height,
+          blob: prepared.blob,
+          device: PC_DEVICE,
+          receivedAt: new Date(),
+          job: jobRef.current.trim() || defaultJob(),
+        });
+        added += 1;
+        await reloadPhotos();
+        await analysePhoto(id).catch(() => undefined);
+        await reloadPhotos();
+      } catch {
+        failed.push(file.name);
+      }
+    }
+    setImporting(false);
+    const skipped = Array.from(list).length - files.length;
+    setImportMsg({
+      ok: failed.length === 0,
+      text:
+        (added ? `Načteno fotek: ${added}.` : "Žádná fotka se nenačetla.") +
+        (failed.length ? ` Tyto soubory nejsou fotky, které umím otevřít: ${failed.slice(0, 5).join(", ")}${failed.length > 5 ? "…" : ""}.` : "") +
+        (skipped > 0 ? ` Najednou jde načíst nejvýš ${MAX_IMPORT} fotek, zbytek načti znovu.` : ""),
+    });
+  };
+
   const decide = (phone: Phone, allow: boolean) => {
     const link = conns.current.get(phone.connId);
     if (!link) return;
@@ -263,6 +315,7 @@ export function DeskPage() {
             <button
               type="button"
               onClick={copyLink}
+              data-help="copy-link"
               className="rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold text-mist hover:border-volt hover:text-volt"
             >
               {copied ? "Odkaz zkopírován" : "Zkopírovat odkaz"}
@@ -304,6 +357,10 @@ export function DeskPage() {
                 </li>
               ))}
             </ol>
+            <p className="text-mist" data-testid="import-hint">
+              Fotky poslal zákazník nebo je máš v počítači? Načti je tlačítkem <b className="text-white">Načíst fotky z počítače</b> u seznamu fotek
+              (nebo je tam přetáhni myší).
+            </p>
 
             {phoneCannotReach() && (
               <p className="rounded-2xl border border-volt/40 bg-volt/10 p-4 text-volt" role="note">
@@ -355,7 +412,7 @@ export function DeskPage() {
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
               {walls.map((w) => (
                 <li key={w.id} className="flex items-center justify-between gap-2 rounded-2xl bg-navy-light p-4" data-testid="wall-item">
-                  <a href={`#/plocha/${w.id}`} className="min-w-0 hover:underline">
+                  <a href={`#/plocha/${w.id}`} className="min-w-0 hover:underline" data-help="wall-link">
                     <span className="block truncate text-lg font-bold text-volt">{w.name}</span>
                     <span className="text-sm text-mist">{w.devices.length} zařízení</span>
                   </a>
@@ -373,11 +430,50 @@ export function DeskPage() {
           </section>
         )}
 
-        <section aria-labelledby="photos-title" className="flex flex-col gap-4">
+        <section
+          aria-labelledby="photos-title"
+          className={`flex flex-col gap-4 rounded-2xl ${dragOver ? "outline-dashed outline-2 outline-offset-8 outline-volt" : ""}`}
+          data-testid="photos-section"
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            setDragOver(false);
+            void importFiles(e.dataTransfer.files);
+          }}
+        >
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <h2 id="photos-title" className="text-2xl font-bold tracking-wide">
               Fotky <span className="text-mist" data-testid="photo-count">({photos.length})</span>
             </h2>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*,.heic,.heif"
+              multiple
+              className="sr-only"
+              tabIndex={-1}
+              data-testid="pc-photo-input"
+              onChange={(e) => {
+                const files = e.target.files;
+                if (files) void importFiles(files);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              disabled={importing}
+              className="rounded-xl border border-volt px-4 py-2 font-bold text-volt hover:bg-volt hover:text-navy disabled:opacity-60"
+              data-testid="pc-photo-add"
+            >
+              {importing ? "Načítám fotky…" : "Načíst fotky z počítače"}
+            </button>
             {photos.length > 0 && (
               <p className="font-semibold" data-testid="usable-summary" aria-live="polite">
                 Použitelné pro měření:{" "}
@@ -387,6 +483,11 @@ export function DeskPage() {
               </p>
             )}
           </div>
+          {importMsg && (
+            <p className={importMsg.ok ? "font-semibold text-emerald-300" : "font-semibold text-red-300"} role="status" data-testid="import-msg">
+              {importMsg.text}
+            </p>
+          )}
           {photos.length > 0 && !photos.some(isUsable) && photos.every((p) => p.analysis) && (
             <p className="rounded-2xl border border-volt/40 bg-volt/10 p-4 text-volt" role="note">
               Zatím žádná fotka není použitelná. Na fotce musí být celý terč, ostře a co nejvíc zepředu.

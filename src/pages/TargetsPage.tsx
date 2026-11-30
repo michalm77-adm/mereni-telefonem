@@ -82,6 +82,7 @@ export function TargetsPage() {
             type="button"
             onClick={() => window.print()}
             disabled={!valid}
+            data-help="print-targets"
             className="rounded-2xl bg-volt px-6 py-4 text-xl font-bold text-navy disabled:opacity-40"
           >
             Vytisknout {valid && count! > 1 ? `${count} terčů` : "terč"}

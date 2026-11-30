@@ -180,6 +180,7 @@ export function MeasurePage({ photoId }: { photoId: number }) {
                 type="button"
                 onClick={() => setZoom(z)}
                 aria-pressed={zoom === z}
+                data-help="zoom"
                 className={`rounded-xl px-4 py-2 font-bold ${zoom === z ? "bg-volt text-navy" : "border border-white/20"}`}
               >
                 {z}×

@@ -60,3 +60,53 @@ body {
   outline: 3px solid var(--color-volt);
   outline-offset: 3px;
 }
+
+/* Help bubble (lib/help.ts) */
+#help-tip {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(22rem, calc(100vw - 12px));
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.75rem;
+  background: #ffffff;
+  color: var(--color-navy);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  pointer-events: none;
+}
+#help-tip::after {
+  content: "";
+  position: absolute;
+  left: var(--ax, 50%);
+  top: 100%;
+  border: 7px solid transparent;
+  border-top-color: #ffffff;
+  transform: translateX(-50%);
+}
+#help-tip.below::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: #ffffff;
+}
+@media print {
+  #help-tip {
+    display: none !important;
+  }
+}
+
+/* Printed user guide: black text on white paper */
+@media print {
+  body:has(.guide),
+  body:has(.guide) header,
+  .guide,
+  .guide * {
+    color: #000000 !important;
+  }
+  .guide-section {
+    background: #ffffff !important;
+    border: 1px solid #999999;
+    break-inside: avoid;
+  }
+}

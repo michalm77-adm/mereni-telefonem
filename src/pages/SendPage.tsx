@@ -217,7 +217,7 @@ export function SendPage({ pcId }: { pcId: string | null }) {
           <StatusBadge tone="error" testId="phone-status">
             Počítač se nepodařilo najít
           </StatusBadge>
-          <p className="text-lg text-mist">Je stránka na počítači otevřená a jste oba na stejné Wi-Fi?</p>
+          <p className="text-lg text-mist">Je stránka na počítači otevřená a mají telefon i počítač internet?</p>
           {retry}
         </>
       )}

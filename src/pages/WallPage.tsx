@@ -501,6 +501,7 @@ export function WallPage({ wallId }: { wallId: number }) {
                   key={p.name}
                   type="button"
                   onClick={() => addDevice(p.name, p.w, p.h)}
+                  data-help="preset"
                   className="rounded-xl bg-navy-light px-3 py-2 text-left hover:bg-volt hover:text-navy"
                 >
                   <span className="block font-bold">{p.name}</span>

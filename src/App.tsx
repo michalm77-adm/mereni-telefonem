@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DeskPage } from "./pages/DeskPage";
 import { SendPage } from "./pages/SendPage";
+import { GuidePage } from "./pages/GuidePage";
 import { TargetsPage } from "./pages/TargetsPage";
 import { MeasurePage } from "./pages/MeasurePage";
 import { WallPage } from "./pages/WallPage";
@@ -19,6 +20,7 @@ export function App() {
   const route = parseRoute(hash);
   if (route.page === "send") return <SendPage key={route.pcId ?? ""} pcId={route.pcId} />;
   if (route.page === "targets") return <TargetsPage />;
+  if (route.page === "guide") return <GuidePage />;
   if (route.page === "measure") return <MeasurePage key={route.photoId} photoId={route.photoId} />;
   if (route.page === "wall") return <WallPage key={route.wallId} wallId={route.wallId} />;
   return <DeskPage />;

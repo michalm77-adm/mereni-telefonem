@@ -22,12 +22,16 @@
 ## Funkce
 ### První verze (vyfotit a zaměřit)
 1. **F01** Aplikace běží v prohlížeči na PC a zobrazí QR kód.
-2. **F02** Telefon naskenuje QR → otevře se stránka pro odeslání → „+“ otevře galerii/fotoaparát → fotky se pošlou do PC (obě zařízení na stejné Wi-Fi).
+2. **F02** Telefon naskenuje QR → otevře se stránka pro odeslání → „+“ otevře galerii/fotoaparát → fotky se pošlou do PC (stačí, když mají obě zařízení internet – Wi-Fi nebo mobilní data, nemusí být ve stejné síti).
 3. **F03** Kontrola odeslaných fotek: telefon dostane potvrzení o přijetí, PC ukáže seznam fotek a zda jich je pro zaměření dost.
 4. Zaměření: z terčů na fotkách spočítat rozměry a zobrazit kóty.
 5. **F05** Skládání zařízení na plochu (2D, HOTOVO): na fotce obkreslit obrys plochy → narovnaný pohled zepředu v mm → vkládat (předvolby + vlastní rozměr) a posouvat zařízení (myš i klávesnice), kóty k okrajům plochy a mezi zařízeními se přepočítávají.
 
 6. **F06** Ukládání do složky na PC (HOTOVO, přání majitele): uživatel si jednou vybere složku (např. `Dokumenty\Měření`), na hlavní stránce zadá **Zakázku** = podsložka. Do ní se ukládají fotky (`0001-název.jpg`), kóty (`0001-název.mereni.json`) a plochy (`plocha-<id>-<název>.json`, rozměry „od levého kraje“ a „střed nad podlahou“). File System Access API jen Chrome/Edge; jinde zůstane IndexedDB (aplikace na to upozorní). Data každého uživatele zůstávají jen na jeho počítači (žádný server).
+
+7. **F07** Načíst fotky z PC (HOTOVO, přání majitele): tlačítko „Načíst fotky z počítače“ u seznamu fotek nebo přetažení myší – pro fotky, které si zákazník vyfotil sám (e-mail, WhatsApp). Stejná kontrola jako z telefonu (`preparePhoto` → `inspectPhoto` → `analysePhoto`), max. 50 najednou, zařízení „Načteno z počítače“.
+8. **F08** Bublinová nápověda u každého tlačítka a pole (HOTOVO): `src/lib/help.ts` (najetí myší 350 ms, fokus klávesnicí, podržení prstem 0,55 s, Esc/posun zavře) + texty `src/lib/help-texts.ts` (klíč: `data-help`, `#data-testid`, aria-label nebo jeho začátek, text tlačítka bez „(n)“, text popisku). **Nové tlačítko/pole = doplnit text**, test T09 (`window.__helpMissing()`) jinak selže.
+9. **F09** Návod v aplikaci (HOTOVO): stránka `#/navod` (`GuidePage`, jde vytisknout), odkaz „Návod“ v záhlaví každé stránky (`Header guide`).
 
 ### Později
 - Firefox/Safari: ruční stažení zakázky jako ZIP. Načtení zakázky zpět ze složky (např. na jiném PC).
@@ -40,7 +44,7 @@
 ## Stack (rozhodnutí agenta)
 - Statická webová aplikace (PWA) — jedna stránka pro PC i mobil, hosting GitHub Pages (HTTPS → funguje fotoaparát i instalace).
 - Vite 8 + React 19 + TypeScript 7, Tailwind CSS 4, font Barlow (@fontsource, funguje offline), QR přes `qrcode`.
-- Přenos fotek telefon → PC: WebRTC přes PeerJS. PC zobrazí QR s odkazem obsahujícím jednorázové ID spojení; veřejný server PeerJS jen „seznámí“ zařízení, samotné fotky jdou napřímo po Wi-Fi.
+- Přenos fotek telefon → PC: WebRTC přes PeerJS. PC zobrazí QR s odkazem obsahujícím jednorázové ID spojení; veřejný server PeerJS jen „seznámí“ zařízení, samotné fotky jdou napřímo mezi zařízeními (i přes mobilní data; když přímé spojení nejde, přenesou se šifrovaně přes TURN server PeerJS).
 - Zaměření: js-aruco2 (Web Worker) + terče ArUco (tištěné, známá velikost). 2D = homografie z terče v rovině; 3D = více fotek s terči (řešit až po 2D).
 - Ukládání: IndexedDB (Dexie) v prohlížeči PC = pracovní data; navíc kopie do vybrané složky na PC (F06, File System Access API).
 - Nasazení: GitHub Actions (`.github/workflows/deploy.yml`) při každém push na `main` sestaví a publikuje na GitHub Pages: https://michalm77-adm.github.io/mereni-telefonem/ (veřejný repozitář `michalm77-adm/mereni-telefonem`, rozhodnutí majitele). Ostrá verze používá veřejný PeerJS server.
@@ -73,6 +77,7 @@
 | T06 | Rozmístění na plochu | Obkreslím plochu, přidám a posunu zařízení | Narovnaná plocha ve správné velikosti, kóty k okrajům a mezi zařízeními sedí, přesah = červeně |
 | T07 | Ukládání do složky | Vyberu složku, zadám zakázku, pošlu fotku, změřím, rozmístím | Ve složce zakázky jsou fotka + .mereni.json + plocha-*.json (test používá OPFS místo okna pro výběr složky) |
 | T08 | Srovnání nakřivo pověšeného terče | Odpovím na „Je podlaha vodorovná?“ nebo zakreslím vodorovnou čáru | Plocha se srovná (korekce ve °), rozměry sedí, zařízení zůstanou na místě; čára šikmější než 30° je odmítnuta |
+| T09 | Nápověda, návod, fotky z PC | Najedu myší na tlačítko; otevřu Návod; načtu fotku z PC | Bublina se ukáže, žádný ovládací prvek bez nápovědy, návod se otevře; fotka z PC projde kontrolou terče, soubor, který není fotka, se odmítne |
 
 Závěrečný checklist před spuštěním:
 - [ ] T01, T02, T03
@@ -127,8 +132,8 @@ mereni-telefonem/
 ├── public/              # favicon a statické soubory
 ├── security_warnings.md # známá bezpečnostní rizika
 └── src/
-    ├── App.tsx          # hash router: "#/" = PC, "#/send?pc=<id>" = telefon, "#/terce" = tisk terčů, "#/foto/<id>" = měření, "#/plocha/<id>" = rozmístění
-    ├── pages/           # DeskPage (PC, QR, fotky, plochy), SendPage (telefon, +), TargetsPage (terče A4), MeasurePage (kóty, obrys plochy), WallPage (rozmístění)
+    ├── App.tsx          # hash router: "#/" = PC, "#/send?pc=<id>" = telefon, "#/terce" = tisk terčů, "#/foto/<id>" = měření, "#/plocha/<id>" = rozmístění, "#/navod" = návod
+    ├── pages/           # GuidePage (návod), DeskPage (PC, QR, fotky, plochy), SendPage (telefon, +), TargetsPage (terče A4), MeasurePage (kóty, obrys plochy), WallPage (rozmístění)
     ├── components/      # Header, QrCode, StatusBadge, PhotoGrid, ConfirmDialog (každé mazání), TargetSheet (SVG A4 v mm)
     └── lib/             # links (adresa QR), peer (PeerJS), protocol (zprávy + validace), transfer (posílání po kouscích),
                          # image (kontrola/převod fotek), db (Dexie: fotky v IndexedDB), storage,
